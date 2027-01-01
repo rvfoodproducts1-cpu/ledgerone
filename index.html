@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10243a"><title>LedgerOne iOS</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172536;background:#f3f6fa}
+*{box-sizing:border-box}body{margin:0}header{background:#10243a;color:white;padding:22px 18px 18px;position:sticky;top:0;z-index:2}
+header small{opacity:.7}h1{margin:3px 0;font-size:25px}.wrap{max-width:920px;margin:auto;padding:14px}
+nav{display:flex;gap:8px;overflow:auto;padding:10px 0}button,.tab{border:0;border-radius:11px;padding:11px 14px;background:#e4ebf3;color:#17324d;font-weight:650;font-size:14px}
+button.primary{background:#176b55;color:#fff}button.dark{background:#17324d;color:white}.tab.active{background:#17324d;color:white}
+.card{background:white;border:1px solid #e2e8ef;border-radius:16px;padding:15px;margin:10px 0;box-shadow:0 2px 8px #10243a0a}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.metric{font-size:25px;font-weight:750;margin-top:5px}.muted{color:#657587;font-size:12px}
+label{display:block;font-size:13px;font-weight:650;margin:10px 0 5px}input,select{width:100%;padding:12px;border:1px solid #ccd6e0;border-radius:10px;background:white;font:inherit}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:9px 5px;border-bottom:1px solid #e8edf2}th{color:#637487}
+.hidden{display:none}.notice{background:#fff7df;border:1px solid #f0d88b;padding:12px;border-radius:12px;font-size:13px}.good{color:#137454}.bad{color:#a23c32}.pill{font-size:11px;padding:4px 7px;border-radius:20px;background:#e9f3ef;color:#176b55}
+footer{padding:24px 4px;color:#68798b;font-size:12px}
+@media(min-width:700px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+</style></head>
+<body>
+<header><small>OFFLINE-FIRST ACCOUNTING • PHP</small><h1>LedgerOne</h1><div id="branchLabel">Main Office • Local device</div></header>
+<div class="wrap">
+<div class="notice">Prototype v1. This device stores its own records. Export a backup regularly. Import branch packages on the main iPad to consolidate. Do not use for live statutory accounting until validated.</div>
+<nav id="nav">
+<button class="tab active" data-page="home">Dashboard</button><button class="tab" data-page="journal">Journal</button><button class="tab" data-page="accounts">Accounts</button><button class="tab" data-page="sync">Branch transfer</button><button class="tab" data-page="settings">Settings</button>
+</nav>
+<section id="home">
+<div class="grid">
+<div class="card"><div class="muted">Posted debits</div><div class="metric" id="debits">₱0.00</div></div>
+<div class="card"><div class="muted">Posted credits</div><div class="metric" id="credits">₱0.00</div></div>
+<div class="card"><div class="muted">Journal entries</div><div class="metric" id="count">0</div></div>
+<div class="card"><div class="muted">Out of balance</div><div class="metric" id="imbalance">₱0.00</div></div>
+</div>
+<div class="card"><h3>Recent journal entries</h3><div id="recent"></div></div>
+</section>
+<section id="journal" class="hidden">
+<div class="card"><h3>New journal entry</h3>
+<label>Transaction date</label><input type="date" id="jdate">
+<label>Description / particulars</label><input id="desc" placeholder="e.g. Opening cash deposit">
+<div class="row"><div><label>Debit account</label><select id="debit"></select></div><div><label>Credit account</label><select id="credit"></select></div></div>
+<label>Amount (PHP)</label><input id="amount" type="number" min="0.01" step="0.01" placeholder="0.00">
+<button class="primary" style="width:100%;margin-top:14px" id="save">Save balanced journal</button>
+<p class="muted">Prototype supports one debit and one credit line per journal. Entries are saved locally as drafts; production posting and approval controls are not yet implemented.</p>
+</div></section>
+<section id="accounts" class="hidden"><div class="card"><h3>Chart of accounts</h3><table><thead><tr><th>Code</th><th>Account</th><th>Type</th></tr></thead><tbody id="acctRows"></tbody></table></div></section>
+<section id="sync" class="hidden">
+<div class="card"><h3>Branch transfer</h3><p class="muted">On a branch iPad, export a branch package. On the main iPad, import it. Imported journal IDs are checked to prevent duplicate imports.</p>
+<label>Device / branch name</label><input id="branch" placeholder="e.g. Branch CDO">
+<button class="primary" id="export" style="width:100%;margin-top:12px">Export branch package</button>
+<label>Import branch package (.json)</label><input id="file" type="file" accept=".json,application/json">
+<div id="syncResult" class="muted"></div></div>
+<div class="card"><h3>Transfer history</h3><div id="history"></div></div>
+</section>
+<section id="settings" class="hidden"><div class="card"><h3>Device setup</h3>
+<label>Company name</label><input id="company" value="My Company">
+<label>Branch name</label><input id="branchSetting" value="Main Office">
+<button class="primary" id="saveSettings" style="width:100%;margin-top:12px">Save device settings</button>
+<p class="muted">Each device has its own local database. Configure a distinct branch name on each branch device.</p></div>
+<div class="card"><h3>Backup</h3><button class="dark" id="backup" style="width:100%">Download full device backup</button><p class="muted">Keep multiple dated copies in Files or on external storage. A backup is not a synchronization package.</p></div></section>
+<footer>LedgerOne prototype • Local device storage • Philippine Peso (PHP)</footer>
+</div>
+<script>
+const DB='ledgerone_ios_v1', STORE='journals', META='meta';
+let db;
+const accounts=[
+['1000','Cash on Hand','Asset'],['1010','Cash in Bank','Asset'],['1100','Accounts Receivable','Asset'],['1200','Inventory','Asset'],['1500','Property and Equipment','Asset'],['2000','Accounts Payable','Liability'],['2100','Taxes Payable','Liability'],['3000','Owner’s Equity','Equity'],['4000','Sales Revenue','Revenue'],['5000','Cost of Sales','Expense'],['6000','Operating Expenses','Expense']
+];
+function openDB(){return new Promise((res,rej)=>{let r=indexedDB.open(DB,1);r.onupgradeneeded=()=>{let d=r.result;d.createObjectStore(STORE,{keyPath:'id'});d.createObjectStore(META,{keyPath:'key'});};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function all(){return new Promise((res,rej)=>{let r=db.transaction(STORE).objectStore(STORE).getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function put(store,obj){return new Promise((res,rej)=>{let t=db.transaction(store,'readwrite');t.objectStore(store).put(obj);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
+function getMeta(k){return new Promise(res=>{let r=db.transaction(META).objectStore(META).get(k);r.onsuccess=()=>res(r.result?.value)})}
+function money(n){return '₱'+Number(n||0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function id(){return crypto.randomUUID?crypto.randomUUID():'L1-'+Date.now()+'-'+Math.random().toString(16).slice(2)}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function render(){let js=await all(),d=js.reduce((s,j)=>s+j.debit,0),c=js.reduce((s,j)=>s+j.credit,0);debits.textContent=money(d);credits.textContent=money(c);count.textContent=js.length;imbalance.textContent=money(Math.abs(d-c));recent.innerHTML=js.slice(-8).reverse().map(j=>`<p><b>${esc(j.date)} · ${esc(j.description)}</b><br><span class="muted">${esc(j.branch)} · ${money(j.debit)}</span></p>`).join('')||'<p class="muted">No journal entries yet.</p>';acctRows.innerHTML=accounts.map(a=>`<tr><td>${a[0]}</td><td>${a[1]}</td><td>${a[2]}</td></tr>`).join('');debit.innerHTML=credit.innerHTML=accounts.map(a=>`<option value="${a[0]}">${a[0]} – ${a[1]}</option>`).join('');let h=await getMeta('history')||[];history.innerHTML=h.map(x=>`<p>${esc(x.when)} · ${esc(x.branch)} · ${esc(x.count)} entries · ${esc(x.status)}</p>`).join('')||'<p class="muted">No transfers yet.</p>';branchLabel.textContent=(await getMeta('branch')||'Main Office')+' • Local device'}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('section').forEach(s=>s.classList.add('hidden'));document.getElementById(b.dataset.page).classList.remove('hidden');document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b))});
+save.onclick=async()=>{let a=Number(amount.value),descv=desc.value.trim();if(!descv||!Number.isFinite(a)||a<=0||debit.value===credit.value){alert('Enter a description, positive amount, and two different accounts.');return}let branchv=await getMeta('branch')||'Main Office';await put(STORE,{id:id(),date:jdate.value||new Date().toISOString().slice(0,10),description:descv,branch:branchv,debitAccount:debit.value,creditAccount:credit.value,debit:a,credit:a,status:'local-draft',createdAt:new Date().toISOString()});desc.value='';amount.value='';await render();alert('Journal saved locally as draft.')};
+async function pkg(){return {format:'ledgerone-branch-package',version:1,company:await getMeta('company')||'My Company',branch:await getMeta('branch')||'Main Office',exportedAt:new Date().toISOString(),journals:await all()}}
+export.onclick=async()=>{let p=await pkg();let blob=new Blob([JSON.stringify(p,null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='LedgerOne_'+p.branch.replace(/[^a-z0-9]/gi,'_')+'_'+new Date().toISOString().slice(0,10)+'.json';a.click();URL.revokeObjectURL(a.href);syncResult.textContent='Branch package exported. Share it using Files or AirDrop.'};
+file.onchange=async()=>{let f=file.files[0];if(!f)return;try{let p=JSON.parse(await f.text());if(p.format!=='ledgerone-branch-package'||p.version!==1||!Array.isArray(p.journals))throw Error('Unsupported package');let existing=new Set((await all()).map(x=>x.id)),added=0,dupes=0;for(let j of p.journals){if(!j.id||!Number.isFinite(j.debit)||!Number.isFinite(j.credit)||Math.abs(j.debit-j.credit)>0.005)throw Error('Invalid or unbalanced journal in package');if(existing.has(j.id)){dupes++;continue}await put(STORE,{...j,sourceBranch:p.branch,importedAt:new Date().toISOString(),status:'received-for-review'});added++}let h=await getMeta('history')||[];h.unshift({when:new Date().toLocaleString(),branch:p.branch,count:added,status:'Received; '+dupes+' duplicates skipped'});await put(META,{key:'history',value:h});syncResult.textContent=`Imported ${added} new entries; skipped ${dupes} duplicates. Entries are received for review, not posted.`;await render()}catch(e){syncResult.textContent='Import failed: '+e.message}};
+backup.onclick=async()=>{let p=await pkg();p.format='ledgerone-full-backup';let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));a.download='LedgerOne_Backup_'+new Date().toISOString().slice(0,10)+'.json';a.click();URL.revokeObjectURL(a.href)};
+saveSettings.onclick=async()=>{await put(META,{key:'company',value:company.value});await put(META,{key:'branch',value:branchSetting.value});await render();alert('Settings saved on this device.')};
+(async()=>{db=await openDB();jdate.value=new Date().toISOString().slice(0,10);company.value=await getMeta('company')||'My Company';branchSetting.value=await getMeta('branch')||'Main Office';await render()})().catch(e=>alert('Local database could not start: '+e.message));
+</script></body></html>
